@@ -1,0 +1,206 @@
+# DeepStream Configuration Template for Custom Object Detection Models
+#
+# This template works with ANY object detection model. Copy this file and modify
+# the values based on your model's requirements (from inspect_onnx.py output).
+#
+# For different model types, see the comments below for recommended settings.
+
+[property]
+
+# ============================================================================
+# MODEL IDENTIFICATION - DETERMINE FROM inspect_onnx.py
+# ============================================================================
+
+# Number of classes your model detects (from dataset/labels file)
+# inspect_onnx.py may infer this from output tensor shapes
+num-detected-classes=YOUR_NUM_CLASSES  # CHANGE THIS!
+
+# Model input file - choose one format:
+# For pre-built optimized TensorRT engine (faster startup):
+# model-engine-file=models/your_model.engine
+# For ONNX file (converted to TensorRT at runtime):
+onnx-file=models/your_model.onnx
+
+# Class labels file (one class name per line, in same order as model outputs)
+labelfile-path=labels.txt
+
+# ============================================================================
+# INFERENCE SETTINGS - GENERALLY DON'T NEED CHANGES
+# ============================================================================
+
+# Processing batch size (usually 1 for detection)
+batch-size=1
+
+# Input tensor handling (0 = use network input dimensions)
+input-tensor-from-meta=0
+
+# GPU processing mode (0=FP32, 1=FP16, 2=INT8)
+# FP16 recommended for better performance, FP32 for maximum accuracy
+network-mode=0
+
+# Memory workspace for TensorRT optimization (increase for complex models)
+workspace-size=1000000000  # 1GB - increase to 2-4GB for large models
+
+# Unique ID for this inference engine (must be unique in pipeline)
+gie-unique-id=1
+
+# ============================================================================
+# CUSTOM PARSER CONFIGURATION - CRITICAL FOR YOUR MODEL
+# ============================================================================
+
+# Name of your custom parsing function (must match extern "C" function name in C++)
+parse-bbox-func-name=deepstream_custom_bbox_parser
+
+# Path to your compiled custom parser shared library
+custom-lib-path=/path/to/libcustom_parser.so
+
+# Output tensor names from your ONNX model (from inspect_onnx.py)
+# These MUST exactly match the tensor names in your model
+# Format: 'tensor1','tensor2' (comma-separated, quoted)
+output-blob-names=YOUR_OUTPUT_TENSORS  # CHANGE THIS!
+
+# ============================================================================
+# DETECTION AND POST-PROCESSING SETTINGS
+# ============================================================================
+
+# Input color format (0=RGB, 1=BGR, 2=GRAY)
+model-color-format=0
+
+# Processing mode (1 = object detection)
+process-mode=1
+
+# Network type (0 = Detector)
+network-type=0
+
+# Input tensor format (0 = NCHW)
+network-input-order=0
+
+# ============================================================================
+# CONFIDENCE AND FILTERING THRESHOLDS
+# ============================================================================
+
+# Minimum confidence threshold for final detections (applied after NMS)
+# Lower = more detections, Higher = fewer but more confident detections
+classifier-threshold=0.5
+
+# Early filtering threshold (passed to custom parser)
+# For focal loss models: controls softmax threshold
+# For standard models: often same as classifier-threshold
+pre-cluster-threshold=0.4
+
+# ============================================================================
+# GEOMETRY AND CLUSTERING SETTINGS
+# ============================================================================
+
+# Aspect ratio handling during preprocessing
+maintain-aspect-ratio=1  # 1 = maintain, 0 = stretch to network input size
+
+# Padding mode when maintaining aspect ratio
+symmetric-padding=1      # 1 = symmetric padding
+
+# Clustering algorithm for overlapping detections
+cluster-mode=4           # 4 = NMS (Non-Maximum Suppression)
+
+# NMS threshold (if supported by your cluster-mode)
+# nms-iou-threshold=0.5  # Uncomment if needed
+
+# ============================================================================
+# CLASS-SPECIFIC THRESHOLDS (Optional)
+# ============================================================================
+
+[class-attrs-all]
+# Per-class confidence thresholds
+# These are passed to your custom parser in perClassPreclusterThreshold
+# If using focal loss like RFDETR, these control the early rejection threshold
+pre-cluster-threshold=0.5
+
+# You can also set per-class thresholds:
+# [class-attrs-0]  # Background class
+# pre-cluster-threshold=0.1
+#
+# [class-attrs-1]  # Person class
+# pre-cluster-threshold=0.6
+#
+# [class-attrs-2]  # Car class
+# pre-cluster-threshold=0.7
+
+# ============================================================================
+# ADDITIONAL SETTINGS
+# ============================================================================
+
+# Disable DLA (Deep Learning Accelerator) unless you have one
+enable-dla=0
+
+# Process every frame
+interval=0
+
+# Force explicit batch dimensions (usually not needed)
+# force-implicit-batch-dim=0
+
+# ============================================================================
+# MODEL-SPECIFIC CONFIGURATION GUIDANCE
+# ============================================================================
+
+# DETR-style Models (DETR, RT-DETR, FocalNet, RFDETR):
+# num-detected-classes = 80  # COCO classes
+# output-blob-names = 'boxes','scores'  # or 'dets','labels'
+# pre-cluster-threshold = 0.4  # Focal loss threshold
+# classifier-threshold = 0.5  # Final confidence threshold
+
+# YOLO-style Models (YOLOv5/8/9, YOLO-NAS):
+# num-detected-classes = 80  # COCO classes
+# output-blob-names = 'output'  # Single combined tensor
+# pre-cluster-threshold = 0.5  # Objectness threshold
+# classifier-threshold = 0.25  # YOLO typically uses lower thresholds
+
+# SSD-style Models (SSD, RetinaNet):
+# num-detected-classes = 21  # VOC classes or 80 for COCO
+# output-blob-names = 'boxes','scores'
+# pre-cluster-threshold = 0.5
+# classifier-threshold = 0.5
+
+# Faster R-CNN:
+# num-detected-classes = 80
+# output-blob-names = 'boxes','scores'
+# pre-cluster-threshold = 0.5
+# classifier-threshold = 0.5
+
+# ============================================================================
+# HOW TO DETERMINE THESE VALUES FOR YOUR MODEL
+# ============================================================================
+
+# 1. Run Model Inspection:
+#    python inspect_onnx.py your_model.onnx --sample-inference
+
+# 2. num-detected-classes:
+#    - Count classes in your dataset labels file
+#    - inspect_onnx.py may infer from output tensor dimensions
+#    - COCO = 80, VOC = 20, custom = your count
+
+# 3. output-blob-names:
+#    - MUST exactly match tensor names from inspect_onnx.py
+#    - Format: 'tensor1','tensor2' (quoted, comma-separated)
+#    - Order doesn't matter, but names must be exact
+
+# 4. parse-bbox-func-name:
+#    - Match your extern "C" function name in C++ parser
+#    - Convention: deepstream_[model_name]_bbox_parser
+
+# 5. custom-lib-path:
+#    - Absolute or relative path to compiled .so file
+#    - Must be accessible when running DeepStream pipeline
+
+# 6. Thresholds:
+#    - pre-cluster-threshold: Used by your parser for early filtering
+#    - classifier-threshold: Applied after parsing for final filtering
+#    - Start conservative (higher values), adjust based on results
+
+# 7. Performance Tuning:
+#    - network-mode=1 (FP16) for better performance on modern GPUs
+#    - Increase workspace-size for large models (2-8GB)
+#    - batch-size > 1 if your parser supports batched processing
+
+# 8. Debugging:
+#    - Add GST_DEBUG=3,nvinfer:5 to see parser logs
+#    - Check for "Unable to find output layers" errors
+#    - Verify tensor dimensions match your Layer struct
